@@ -1,0 +1,567 @@
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+
+console.log(THREE.REVISION);
+console.log(THREE.GLTFLoader);
+
+const camera = new THREE.PerspectiveCamera(
+  70,
+  window.innerWidth / window.innerHeight,
+  0.1,
+  1000
+);
+
+const renderer = new THREE.WebGLRenderer({
+  antialias: true
+});
+
+renderer.setSize(
+  window.innerWidth,
+  window.innerHeight
+);
+
+renderer.shadowMap.enabled = true;
+
+document.body.appendChild(renderer.domElement);
+
+// LIGHTS
+
+const sun = new THREE.DirectionalLight(
+  0xffffff,
+  2
+);
+
+sun.position.set(10, 20, 10);
+sun.castShadow = true;
+
+scene.add(sun);
+
+scene.add(
+  new THREE.AmbientLight(
+    0xffffff,
+    0.5
+  )
+);
+
+// COURT
+
+const court = new THREE.Mesh(
+  new THREE.BoxGeometry(20, 0.2, 40),
+  new THREE.MeshStandardMaterial({
+    color: 0x2c8f4a
+  })
+);
+
+court.receiveShadow = true;
+
+scene.add(court);
+
+// NET
+
+const net = new THREE.Mesh(
+  new THREE.BoxGeometry(20, 1, 0.1),
+  new THREE.MeshStandardMaterial({
+    color: "white"
+  })
+);
+
+net.position.y = 0.5;
+
+scene.add(net);
+
+// PLAYER
+
+let player;
+let mixer;
+
+const clock = new THREE.Clock();
+
+const loader = new THREE.GLTFLoader();
+
+loader.load(
+  "https://raw.githubusercontent.com/Random-Stickman/Tennis-Game-Assets/main/Idle.fbx.glb",
+
+  (gltf) => {
+
+    player = gltf.scene;
+
+    console.log(player);
+
+    player.position.set(
+      0,
+      0,
+      15
+    );
+
+    player.scale.set(
+      0.0075,
+      0.0075,
+      0.0075
+    );
+
+    player.rotation.y = Math.PI;
+
+    scene.add(player);
+
+    player.traverse((obj) => {
+
+      if (obj.isMesh) {
+
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      }
+    });
+
+    mixer =
+      new THREE.AnimationMixer(
+        player
+      );
+
+    if (
+      gltf.animations &&
+      gltf.animations.length > 0
+    ) {
+
+      mixer
+        .clipAction(
+          gltf.animations[0]
+        )
+        .play();
+    }
+
+    const box =
+      new THREE.Box3()
+        .setFromObject(player);
+
+    console.log(
+      "SIZE:",
+      box.getSize(
+        new THREE.Vector3()
+      )
+    );
+  }
+);
+
+// OPPONENT
+
+const enemy = new THREE.Group();
+
+const ebody = new THREE.Mesh(
+  new THREE.CylinderGeometry(
+    0.35,
+    0.35,
+    1.8,
+    16
+  ),
+  new THREE.MeshStandardMaterial({
+    color: 0xff3333
+  })
+);
+
+ebody.castShadow = true;
+
+enemy.add(ebody);
+
+enemy.position.set(
+  0,
+  1,
+  -15
+);
+
+scene.add(enemy);
+
+// BALL
+
+const ball = new THREE.Mesh(
+  new THREE.SphereGeometry(
+    0.25,
+    16,
+    16
+  ),
+  new THREE.MeshStandardMaterial({
+    color: "yellow"
+  })
+);
+
+ball.position.set(
+  0,
+  2,
+  0
+);
+
+ball.castShadow = true;
+
+scene.add(ball);
+
+let ballVel =
+  new THREE.Vector3(
+    0,
+    0,
+    -0.25
+  );
+
+// AIM TARGET
+
+const target = new THREE.Mesh(
+  new THREE.CylinderGeometry(
+    0.7,
+    0.7,
+    0.05,
+    32
+  ),
+  new THREE.MeshStandardMaterial({
+    color: 0xff4444,
+    transparent: true,
+    opacity: 0.75
+  })
+);
+
+target.rotation.x =
+  Math.PI / 2;
+
+target.position.set(
+  0,
+  0.03,
+  -10
+);
+
+target.visible = false;
+
+scene.add(target);
+
+// CONTROLS
+
+const keys = {};
+
+let aiming = false;
+let chargeStart = 0;
+
+window.addEventListener(
+  "keydown",
+  (e) => {
+
+    const key =
+      e.key.toLowerCase();
+
+    if (!keys[key]) {
+
+      if (
+        e.code === "Space"
+      ) {
+
+        aiming = true;
+
+        target.visible =
+          true;
+
+        chargeStart =
+          performance.now();
+      }
+    }
+
+    keys[key] = true;
+  }
+);
+
+window.addEventListener(
+  "keyup",
+  (e) => {
+
+    keys[
+      e.key.toLowerCase()
+    ] = false;
+
+    if (
+      e.code === "Space"
+    ) {
+
+      aiming = false;
+
+      target.visible =
+        false;
+
+      const dist =
+        player
+          ? player.position.distanceTo(
+              ball.position
+            )
+          : 999;
+
+      if (dist < 2) {
+
+        const dir =
+          new THREE.Vector3(
+            target.position.x -
+              ball.position.x,
+            0,
+            target.position.z -
+              ball.position.z
+          ).normalize();
+
+        const power =
+          Math.min(
+            (
+              performance.now() -
+              chargeStart
+            ) / 1000,
+            1.5
+          );
+
+        ballVel.x =
+          dir.x *
+          (
+            0.2 +
+            power * 0.25
+          );
+
+        ballVel.z =
+          dir.z *
+          (
+            0.2 +
+            power * 0.25
+          );
+
+        ballVel.y =
+          0.12 +
+          power * 0.12;
+      }
+    }
+  }
+);
+
+// SCORE
+
+let playerScore = 0;
+let enemyScore = 0;
+
+function updateScore() {
+
+  document.getElementById(
+    "score"
+  ).innerText =
+    playerScore +
+    " - " +
+    enemyScore;
+}
+
+function resetBall() {
+
+  ball.position.set(
+    0,
+    2,
+    0
+  );
+
+  ballVel.set(
+    0,
+    0,
+    -0.25
+  );
+
+  target.position.set(
+    0,
+    0.03,
+    -10
+  );
+}
+
+// GAME LOOP
+
+function animate() {
+
+  requestAnimationFrame(
+    animate
+  );
+
+  if (mixer) {
+
+    mixer.update(
+      clock.getDelta()
+    );
+  }
+
+  if (!player) {
+
+    renderer.render(
+      scene,
+      camera
+    );
+
+    return;
+  }
+
+  // PLAYER
+
+  if (!aiming) {
+
+    if (keys["w"])
+      player.position.z -=
+        0.15;
+
+    if (keys["s"])
+      player.position.z +=
+        0.15;
+
+    if (keys["a"])
+      player.position.x -=
+        0.15;
+
+    if (keys["d"])
+      player.position.x +=
+        0.15;
+
+  } else {
+
+    if (keys["w"])
+      target.position.z -=
+        0.5;
+
+    if (keys["s"])
+      target.position.z +=
+        0.5;
+
+    if (keys["a"])
+      target.position.x -=
+        0.5;
+
+    if (keys["d"])
+      target.position.x +=
+        0.5;
+  }
+
+  player.position.x =
+    THREE.MathUtils.clamp(
+      player.position.x,
+      -8,
+      8
+    );
+
+  player.position.z =
+    THREE.MathUtils.clamp(
+      player.position.z,
+      1,
+      18
+    );
+
+  target.position.x =
+    THREE.MathUtils.clamp(
+      target.position.x,
+      -8,
+      8
+    );
+
+  target.position.z =
+    THREE.MathUtils.clamp(
+      target.position.z,
+      -18,
+      -1
+    );
+
+  // BALL
+
+  ball.position.add(
+    ballVel
+  );
+
+  ballVel.y -= 0.008;
+
+  if (
+    ball.position.y < 0.25
+  ) {
+
+    ball.position.y =
+      0.25;
+
+    ballVel.y *= -0.8;
+  }
+
+  // AI
+
+  enemy.position.x +=
+    (
+      ball.position.x -
+      enemy.position.x
+    ) * 0.03;
+
+  if (
+    ball.position.z < 0 &&
+    enemy.position.distanceTo(
+      ball.position
+    ) < 2
+  ) {
+
+    ballVel.z = 0.35;
+    ballVel.y = 0.15;
+
+    ballVel.x =
+      (
+        player.position.x -
+        enemy.position.x
+      ) * 0.03;
+  }
+
+  // SCORE
+
+  if (
+    ball.position.z > 20
+  ) {
+
+    enemyScore++;
+
+    updateScore();
+
+    resetBall();
+  }
+
+  if (
+    ball.position.z < -20
+  ) {
+
+    playerScore++;
+
+    updateScore();
+
+    resetBall();
+  }
+
+  // CAMERA
+
+  camera.position.lerp(
+    new THREE.Vector3(
+      player.position.x,
+      6,
+      player.position.z + 8
+    ),
+    0.08
+  );
+
+  camera.lookAt(
+    player.position.x,
+    1,
+    player.position.z - 8
+  );
+
+  renderer.render(
+    scene,
+    camera
+  );
+}
+
+animate();
+
+window.addEventListener(
+  "resize",
+  () => {
+
+    camera.aspect =
+      window.innerWidth /
+      window.innerHeight;
+
+    camera.updateProjectionMatrix();
+
+    renderer.setSize(
+      window.innerWidth,
+      window.innerHeight
+    );
+  }
+);
